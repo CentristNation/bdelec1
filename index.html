@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bangladesh Election Predictor</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/leaflet.css" />
+  <style>
+    body {
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #f4f6f9;
+      color: #333;
+    }
+    #map {height: 600px; z-index: 1;}
+    .controls {
+      padding: 12px;
+      background: #fff;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      border-bottom: 1px solid #ddd;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+    }
+    .mode-btn, .download-btn {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      background: #fff;
+      cursor: pointer;
+      font-weight: 600;
+      transition: all 0.2s ease;
+    }
+    .mode-btn:hover, .download-btn:hover {
+      background: #007bff;
+      border-color: #007bff;
+      color: #fff;
+    }
+    .mode-btn.active {
+      background: #007bff;
+      border-color: #007bff;
+      color: #fff;
+    }
+    #constituencyInputSection {
+      display: none;
+      background: #fff;
+      margin: 15px auto;
+      padding: 15px;
+      max-width: 400px;
+      border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    }
+    #constituencyInputSection h3 {
+      margin-top: 0;
+      font-size: 18px;
+      color: #007bff;
+    }
+    input[type="number"] {
+      width: 100%;
+      padding: 8px;
+      margin: 5px 0;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+    .winner-radio-label {
+      display: flex;
+      align-items: center;
+      margin: 4px 0;
+      font-size: 15px;
+    }
+    .summary-section {
+      padding: 15px;
+      background: #fff;
+      margin: 15px auto;
+      max-width: 800px;
+      border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    }
+    .summary-section h3 {
+      margin-top: 0;
+      font-size: 20px;
+      color: #444;
+    }
+    .summary-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+    }
+    .summary-table th, .summary-table td {
+      border: 1px solid #ddd;
+      padding: 8px;
+      text-align: center;
+      font-size: 14px;
+    }
+    .summary-table th {
+      background: #f8f9fa;
+      font-weight: bold;
+    }
+    .total-row {
+      font-weight: bold;
+      background: #f1f1f1;
+    }
+    /* Tooltip */
+    .leaflet-tooltip {
+      font-size: 14px;
+      font-weight: 600;
+      background: #fff;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 5px 8px;
+      color: #333;
+    }
+  </style>
+</head>
+<body>
+  <div class="controls">
+    <button class="mode-btn active" onclick="setInputMode('percentage')">Percentage</button>
+    <button class="mode-btn" onclick="setInputMode('count')">Vote Count</button>
+    <button class="mode-btn" onclick="setInputMode('winner')">Winner Only</button>
+    <button class="download-btn" onclick="downloadMap()">📸 Download Map</button>
+    <button class="download-btn" onclick="downloadCSV()">📊 Download CSV</button>
+    <button class="download-btn" onclick="saveProgress()">💾 Save Progress</button>
+    <button class="download-btn" onclick="loadProgress()">📂 Load Progress</button>
+  </div>
+
+  <div id="map"></div>
+
+  <div id="constituencyInputSection">
+    <h3 id="constituencyName">Select a Constituency</h3>
+
+    <div id="winnerOnlySection" style="display:none;">
+      <p><b>Select Party:</b></p>
+      <div class="winner-radio-label"><input type="radio" name="winnerParty" value="BNP"> BNP</div>
+      <div class="winner-radio-label"><input type="radio" name="winnerParty" value="Jamaat"> Jamaat</div>
+      <div class="winner-radio-label"><input type="radio" name="winnerParty" value="NCP"> NCP</div>
+      <div class="winner-radio-label"><input type="radio" name="winnerParty" value="Islamic Party"> Islamic Party</div>
+      <div class="winner-radio-label"><input type="radio" name="winnerParty" value="Jatio Party"> Jatio Party</div>
+    </div>
+
+    <div id="detailedInputSection">
+      <input type="number" id="bnpInput" onchange="updateConstituencyData()" placeholder="BNP % or votes">
+      <input type="number" id="jamaatInput" onchange="updateConstituencyData()" placeholder="Jamaat % or votes">
+      <input type="number" id="ncpInput" onchange="updateConstituencyData()" placeholder="NCP % or votes">
+      <input type="number" id="islamicInput" onchange="updateConstituencyData()" placeholder="Islamic Party % or votes">
+      <input type="number" id="jatioInput" onchange="updateConstituencyData()" placeholder="Jatio Party % or votes">
+    </div>
+  </div>
+
+  <div class="summary-section">
+    <h3>National Summary</h3>
+    <table class="summary-table">
+      <thead>
+        <tr><th>Party</th><th>Seats</th><th>Total Votes</th><th>Vote %</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>BNP</td><td id="totalSeatsBNP">0</td><td id="totalVotesBNP">0</td><td id="totalPercentBNP">0%</td></tr>
+        <tr><td>Jamaat</td><td id="totalSeatsJamaat">0</td><td id="totalVotesJamaat">0</td><td id="totalPercentJamaat">0%</td></tr>
+        <tr><td>NCP</td><td id="totalSeatsNCP">0</td><td id="totalVotesNCP">0</td><td id="totalPercentNCP">0%</td></tr>
+        <tr><td>Islamic Party</td><td id="totalSeatsIslamic">0</td><td id="totalVotesIslamic">0</td><td id="totalPercentIslamic">0%</td></tr>
+        <tr><td>Jatio Party</td><td id="totalSeatsJatio">0</td><td id="totalVotesJatio">0</td><td id="totalPercentJatio">0%</td></tr>
+        <tr class="total-row"><td>Total</td><td id="grandTotalSeats">0</td><td id="grandTotalVotes">0</td><td id="grandTotalPercent">100%</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script>
+    let map, selectedConstituency=null, inputMode='percentage', polygonLayers={}, bangladeshData=null;
+    let constituencyData = {};
+    const partyColors={'BNP':'#007bff','Jamaat':'#28a745','NCP':'#dc3545','Islamic Party':'#ffc107','Jatio Party':'#6f42c1'};
+
+    function getRandomVoters(){return Math.floor(Math.random()*100000)+50000;}
+
+    async function loadGeoJSONData(){
+      const response=await fetch('./const.geojson');
+      const data=await response.json();
+      data.features.forEach((f,i)=>{f.properties.total_voters=getRandomVoters(); if(!f.properties.id) f.properties.id="c_"+i; if(f.properties.Constituency) f.properties.name=f.properties.Constituency;});
+      return data;
+    }
+
+    function initMap(){
+      map=L.map('map').setView([24.0,90.5],7);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    }
+
+    function loadAllConstituencies(){
+      Object.values(polygonLayers).forEach(info=>map.removeLayer(info.layer));
+      polygonLayers={};
+      bangladeshData.features.forEach(feature=>{
+        const layer=L.geoJSON(feature,{
+          style:getPolygonStyle(feature),
+          onEachFeature:(f,l)=>{
+            l.bindTooltip(f.properties.name || f.properties.id, {sticky:true});
+            l.on('mouseover',()=>{l.setStyle({weight:3,color:'#333'});});
+            l.on('mouseout',()=>{l.setStyle(getPolygonStyle(f));});
+            l.on('click',()=>{if(inputMode==='winner'){handleWinnerModeClick(f);}else{selectConstituency(f);}});
+          }
+        }).addTo(map);
+        polygonLayers[feature.properties.id]={layer,feature};
+      });
+    }
+
+    function getPolygonStyle(feature){
+      let fillColor='#e0e0e0',fillOpacity=0.6,weight=1;
+      const data=constituencyData[feature.properties.id];
+      if(data&&data.completed){fillColor=partyColors[getWinningParty(data)]||'#ccc';fillOpacity=0.8;}
+      if(selectedConstituency===feature.properties.id){weight=3;}
+      return {fillColor,weight,opacity:1,color:'#000',fillOpacity};
+    }
+
+    function getWinningParty(data){
+      if(data.winnerOnly&&data.winner) return data.winner;
+      const votes={'BNP':data.bnpVotes||0,'Jamaat':data.jamaatVotes||0,'NCP':data.ncpVotes||0,'Islamic Party':data.islamicVotes||0,'Jatio Party':data.jatioVotes||0};
+      return Object.keys(votes).reduce((a,b)=>votes[a]>votes[b]?a:b);
+    }
+
+    function handleWinnerModeClick(feature){
+      const selectedParty=getSelectedParty(); if(!selectedParty){alert('Please select a party first.'); return;}
+      const id=feature.properties.id; if(!constituencyData[id]) constituencyData[id]={}; const data=constituencyData[id]; const totalVoters=feature.properties.total_voters;
+      data.winner=selectedParty; data.completed=true; data.winnerOnly=true;
+      data.bnpVotes=selectedParty==='BNP'?Math.round(totalVoters*0.4):Math.round(totalVoters*0.15);
+      data.jamaatVotes=selectedParty==='Jamaat'?Math.round(totalVoters*0.4):Math.round(totalVoters*0.15);
+      data.ncpVotes=selectedParty==='NCP'?Math.round(totalVoters*0.4):Math.round(totalVoters*0.15);
+      data.islamicVotes=selectedParty==='Islamic Party'?Math.round(totalVoters*0.4):Math.round(totalVoters*0.15);
+      data.jatioVotes=selectedParty==='Jatio Party'?Math.round(totalVoters*0.4):Math.round(totalVoters*0.15);
+      polygonLayers[id].layer.setStyle(getPolygonStyle(feature));
+      updateNationalSummary();
+    }
+
+    function getSelectedParty(){const r=document.querySelector('input[name="winnerParty"]:checked'); return r?r.value:'';}
+
+    function selectConstituency(feature){
+      selectedConstituency=feature.properties.id;
+      document.getElementById('constituencyInputSection').style.display='block';
+      document.getElementById('constituencyName').textContent=feature.properties.name;
+    }
+
+    function updateConstituencyData(){
+      if(!selectedConstituency) return;
+      const f=bangladeshData.features.find(f=>f.properties.id===selectedConstituency);
+      const total=f.properties.total_voters;
+      if(!constituencyData[selectedConstituency]) constituencyData[selectedConstituency]={};
+      const data=constituencyData[selectedConstituency];
+      if(inputMode==='percentage'){
+        data.bnpVotes=Math.round((+document.getElementById('bnpInput').value||0)/100*total);
+        data.jamaatVotes=Math.round((+document.getElementById('jamaatInput').value||0)/100*total);
+        data.ncpVotes=Math.round((+document.getElementById('ncpInput').value||0)/100*total);
+        data.islamicVotes=Math.round((+document.getElementById('islamicInput').value||0)/100*total);
+        data.jatioVotes=Math.round((+document.getElementById('jatioInput').value||0)/100*total);
+      } else {
+        data.bnpVotes=+document.getElementById('bnpInput').value||0;
+        data.jamaatVotes=+document.getElementById('jamaatInput').value||0;
+        data.ncpVotes=+document.getElementById('ncpInput').value||0;
+        data.islamicVotes=+document.getElementById('islamicInput').value||0;
+        data.jatioVotes=+document.getElementById('jatioInput').value||0;
+      }
+      data.completed=true;
+      polygonLayers[selectedConstituency].layer.setStyle(getPolygonStyle(f));
+      updateNationalSummary();
+    }
+
+    function updateNationalSummary(){
+      let totals={'BNP':0,'Jamaat':0,'NCP':0,'Islamic Party':0,'Jatio Party':0};
+      let seats={'BNP':0,'Jamaat':0,'NCP':0,'Islamic Party':0,'Jatio Party':0};
+      let totalVotes=0,totalSeats=0;
+      Object.values(constituencyData).forEach(d=>{
+        if(d.completed){const winner=getWinningParty(d); seats[winner]++; totalSeats++;
+          totals['BNP']+=d.bnpVotes||0; totals['Jamaat']+=d.jamaatVotes||0; totals['NCP']+=d.ncpVotes||0; totals['Islamic Party']+=d.islamicVotes||0; totals['Jatio Party']+=d.jatioVotes||0;
+        }
+      });
+      totalVotes=Object.values(totals).reduce((a,b)=>a+b,0);
+      document.getElementById('totalSeatsBNP').textContent=seats['BNP'];
+      document.getElementById('totalVotesBNP').textContent=totals['BNP'];
+      document.getElementById('totalPercentBNP').textContent=(totals['BNP']/totalVotes*100||0).toFixed(1)+'%';
+      document.getElementById('totalSeatsJamaat').textContent=seats['Jamaat'];
+      document.getElementById('totalVotesJamaat').textContent=totals['Jamaat'];
+      document.getElementById('totalPercentJamaat').textContent=(totals['Jamaat']/totalVotes*100||0).toFixed(1)+'%';
+      document.getElementById('totalSeatsNCP').textContent=seats['NCP'];
+      document.getElementById('totalVotesNCP').textContent=totals['NCP'];
+      document.getElementById('totalPercentNCP').textContent=(totals['NCP']/totalVotes*100||0).toFixed(1)+'%';
+      document.getElementById('totalSeatsIslamic').textContent=seats['Islamic Party'];
+      document.getElementById('totalVotesIslamic').textContent=totals['Islamic Party'];
+      document.getElementById('totalPercentIslamic').textContent=(totals['Islamic Party']/totalVotes*100||0).toFixed(1)+'%';
+      document.getElementById('totalSeatsJatio').textContent=seats['Jatio Party'];
+      document.getElementById('totalVotesJatio').textContent=totals['Jatio Party'];
+      document.getElementById('totalPercentJatio').textContent=(totals['Jatio Party']/totalVotes*100||0).toFixed(1)+'%';
+      document.getElementById('grandTotalSeats').textContent=totalSeats;
+      document.getElementById('grandTotalVotes').textContent=totalVotes;
+    }
+
+    function setInputMode(mode){
+      inputMode=mode; document.querySelectorAll('.mode-btn').forEach(btn=>btn.classList.remove('active'));
+      document.querySelector(`.mode-btn[onclick="setInputMode('${mode}')"]`).classList.add('active');
+      document.getElementById('winnerOnlySection').style.display=(mode==='winner')?'block':'none';
+      document.getElementById('detailedInputSection').style.display=(mode!=='winner')?'block':'none';
+    }
+
+    function downloadMap(){
+      html2canvas(document.getElementById('map')).then(canvas=>{
+        const link=document.createElement('a');
+        link.download='election_map.png'; link.href=canvas.toDataURL(); link.click();
+      });
+    }
+
+    function downloadCSV(){
+      let csv="Constituency,BNP,Jamaat,NCP,Islamic Party,Jatio Party,Winner\n";
+      bangladeshData.features.forEach(f=>{
+        const id=f.properties.id; const d=constituencyData[id]||{};
+        csv+=`${f.properties.name},${d.bnpVotes||0},${d.jamaatVotes||0},${d.ncpVotes||0},${d.islamicVotes||0},${d.jatioVotes||0},${getWinningParty(d)||''}\n`;
+      });
+      const blob=new Blob([csv],{type:"text/csv"}); const url=URL.createObjectURL(blob);
+      const a=document.createElement("a"); a.href=url; a.download="results.csv"; a.click(); URL.revokeObjectURL(url);
+    }
+
+    function saveProgress(){localStorage.setItem("electionData",JSON.stringify(constituencyData)); alert("Progress saved!");}
+    function loadProgress(){const s=localStorage.getItem("electionData"); if(s){constituencyData=JSON.parse(s); loadAllConstituencies(); updateNationalSummary(); alert("Progress loaded!");}}
+
+    window.onload=async()=>{initMap(); bangladeshData=await loadGeoJSONData(); loadAllConstituencies();};
+  </script>
+</body>
+</html>
